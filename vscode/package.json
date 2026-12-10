@@ -595,6 +595,24 @@
           "default": "",
           "description": "Leave empty to use the server that comes with the extension (Windows x64), or norn on PATH where there is none. Set it to the full path of another norn executable to use that instead, for example D:\\tools\\norn-windows-x64.exe (no quotes needed)."
         },
+        "norn.server.env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "Environment variables the server runs with, besides the editor's own, to find out why it does what it does: `NORN_TRACE` (a file it writes every request and its time to, and a crash's backtrace), and the `SI_*` diagnostics, such as `SI_COND_WHY` (`smp.h:42`: how the compilations read the `#if` on that line, and why) or `SI_EDGE_WHY` (`uart_send`: why calls of it are marked as only possibly that function). What the server writes is in the **Norn** output. The server restarts when this changes. For example `{ \"SI_COND_WHY\": \"smp.h:42\" }`."
+        },
+        "norn.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "markdownDescription": "Write each request between the editor and the server to the **Norn** output: `messages` names them, `verbose` gives what they carry too."
+        },
         "norn.includeAliases": {
           "type": "array",
           "items": {

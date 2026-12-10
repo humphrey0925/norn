@@ -1510,6 +1510,12 @@ function serverCommand(): { command: string; args: string[] } {
   return { command: serverPath(), args };
 }
 
+/** `norn.server.env`, the names with a value that is text. */
+function serverEnv(): Record<string, string> {
+  const given = vscode.workspace.getConfiguration("norn").get<Record<string, unknown>>("server.env", {}) ?? {};
+  return Object.fromEntries(Object.entries(given).filter((e): e is [string, string] => typeof e[1] === "string" && e[0].trim() !== ""));
+}
+
 /** Whether the C/C++ extension dims the lines the conditions do not
  *  compile (it does with the conditions Norn gives it): then Norn does not. */
 function cppDims(): boolean {
@@ -1607,6 +1613,14 @@ async function format(doc: vscode.TextDocument, exe: string, lines?: [number, nu
 
 export async function activate(context: vscode.ExtensionContext) {
   home = context.extensionUri;
+  // One channel for the server's whole life, there from the start: what
+  // starts it is written to it, and so is what the server writes to its
+  // stderr (the `SI_*` diagnostics) and, with `norn.trace.server`, every
+  // request. (Left to the client, it would appear only once something was
+  // written, and anew at each restart.)
+  const output = vscode.window.createOutputChannel("Norn");
+  context.subscriptions.push(output);
+  const say = (line: string) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${line}`);
   const relation = new Relation(vscode.Uri.joinPath(context.extensionUri, "media"));
   const fileSymbols = new FileSymbols();
   const search = new Search();
@@ -1868,6 +1882,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
     if (command === "norn" && packaged && !builtIn) {
       status.text = "$(warning) Norn not running";
       status.tooltip = `Norn ${version()}: built-in server missing at ${bundledPath()}`;
+      say(`Norn ${version()}: the built-in server is missing (${bundledPath()}).`);
       const pick = await vscode.window.showErrorMessage(
         `Norn ${version()}: the built-in server is missing (${bundledPath()}). Security software may have removed it. Reinstall the extension, or set norn.serverPath to norn-windows-x64.exe from the release.`,
         "Open Settings",
@@ -1879,15 +1894,26 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
     }
     if (/[\\/]/.test(command) && !fs.existsSync(command)) {
       status.text = "$(warning) Norn not running";
+      say(`norn executable not found: ${command}`);
       const pick = await vscode.window.showErrorMessage(`norn executable not found: ${command}`, "Open Settings");
       if (pick) {
         void vscode.commands.executeCommand("workbench.action.openSettings", "norn.serverPath");
       }
       return;
     }
-    const serverOptions: ServerOptions = { command, args, options: { cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath } };
+    // `norn.server.env`: the environment the server runs with besides
+    // the editor's own (`NORN_TRACE`, the `SI_*` diagnostics).
+    const env = serverEnv();
+    const named = Object.keys(env);
+    say(`Norn ${version()}: starting ${command} ${args.join(" ")}${named.length ? ` with ${named.map((k) => `${k}=${env[k]}`).join(" ")}` : ""}`);
+    const serverOptions: ServerOptions = {
+      command,
+      args,
+      options: { cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, env: named.length ? { ...process.env, ...env } : undefined },
+    };
     const clientOptions: LanguageClientOptions = {
       documentSelector: selector as LanguageClientOptions["documentSelector"],
+      outputChannel: output,
       synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher(SOURCE_GLOB) },
       // Beside the C/C++ extension, the server's hover says only what that
       // one's does not (a macro's value).
@@ -2217,7 +2243,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
       if (e.affectsConfiguration("norn.fileSymbols")) {
         fileSymbols.refresh();
       }
-      if (e.affectsConfiguration("norn.serverPath") || e.affectsConfiguration("norn.includeAliases") || e.affectsConfiguration("norn.cache")) {
+      if (e.affectsConfiguration("norn.serverPath") || e.affectsConfiguration("norn.server.env") || e.affectsConfiguration("norn.includeAliases") || e.affectsConfiguration("norn.cache")) {
         void vscode.commands.executeCommand("norn.restart");
       }
     }),

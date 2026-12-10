@@ -505,6 +505,8 @@ Search for `norn` in VS Code's settings.
 | Setting | Default | |
 |---|---|---|
 | `norn.serverPath` | empty | Empty uses the indexer inside the extension. Give a full path only to use one you built |
+| `norn.server.env` | empty | Environment variables the indexer runs with, to find out why it does what it does (see section 15) |
+| `norn.trace.server` | off | Write each request between VS Code and the indexer to the **Norn** output: `messages`, or `verbose` with what they carry |
 | `norn.cache.enabled` | on | Keep the index on disk, so that a reopened workspace only reads what changed |
 | `norn.cache.directory` | empty | Where the index is kept; empty is `.norn/cache` in the workspace |
 | `norn.mcp.enabled` | on | Offer the index's tools to AI agents in VS Code, such as Copilot's agent mode (an MCP server on this machine only, answered from the same index; VS Code 1.101 or later) |
@@ -554,6 +556,22 @@ Go to Definition, `Shift+F12` Find All References, `Ctrl+T` symbols by name,
   and give its full path in `norn.serverPath`.
 - Check that `norn.serverPath` does not name a file that is gone; empty uses
   the built-in one.
+
+**Finding out why Norn does what it does**
+
+Open the Output panel (`Ctrl+Shift+U`) and choose **Norn**: each start of the
+indexer is written there, with the executable, its arguments and the
+variables below, and so is anything the indexer writes. From there:
+
+- `norn.trace.server` set to `verbose` writes every request and answer.
+- `norn.server.env` gives the indexer its diagnostics, for example
+  `{ "SI_COND_WHY": "smp.h:42" }` (how each compilation that reads `smp.h`
+  reads the `#if` on its line 42, and why), `{ "SI_EDGE_WHY": "uart_send" }`
+  (why calls of `uart_send` are marked as only possibly that function) or
+  `{ "NORN_TRACE": "C:\\temp\\norn-trace.log" }` (every request with its
+  time, and a crash's backtrace, written to that file). The indexer restarts
+  when it changes; take them out when done, some slow it down. The
+  [command line](cli.md#diagnostics) lists them all.
 
 **Two sets of views, or the index built twice**
 

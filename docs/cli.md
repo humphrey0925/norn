@@ -13,6 +13,7 @@ serves them to scripts, editors and AI agents, and lists everything it found.
   [`bench-incr`](#bench-incr)
 - [What a result looks like](#what-a-result-looks-like)
 - [The project's settings](#the-projects-settings)
+- [Diagnostics](#diagnostics)
 - [Exit status and errors](#exit-status-and-errors)
 
 ## Installing
@@ -407,6 +408,30 @@ and `CMakeLists.txt`, and a Kconfig build's `include/generated/autoconf.h`
 or `.config`. What can be written there is described in the
 [user guide](norn-guide.md#10-compile-conditions) and in
 [`cond.rs`](../crates/si-core/src/cond.rs).
+
+## Diagnostics
+
+Environment variables that make the indexer say what it did and why, on its
+standard error (in VS Code: the **Norn** output, set with `norn.server.env`).
+All are off unless set; some slow it down.
+
+| Variable | Says |
+|---|---|
+| `NORN_TRACE=<file>` | (`lsp` and the extension) every request and when it came, the cost of each change of the index, and a crash's backtrace, appended to that file |
+| `SI_COND_WHY=<path end>:<line>` | How each compilation that reads the file reads the `#if` or `#elif` on that line, and which names decided it (`smp.h:42`) |
+| `SI_COND_WHY_UNIT=<path end>` | With `SI_COND_WHY`: only the compilation of that source file |
+| `SI_EDGE_WHY=<name>[,<name>...]` | Why calls of those names are marked as only possibly the function found |
+| `SI_HINT_WHY=<member>` | How the type of the object a member of that name is used on was worked out |
+| `SI_KBUILD_WHY` | The files the Kbuild makefiles leave out of the configuration's build |
+| `SI_START_PROFILE`, `SI_UPDATE_PROFILE`, `SI_LINK_PROFILE` | Where a start, an update, a link spends its time, and why a link ran in full |
+| `SI_EXPAND_PROFILE`, `SI_COND_PROFILE`, `SI_SCOPE_PROFILE` | The same for macro expansion, compile conditions, the index's scope |
+| `SI_MEM_PROFILE` | Memory at each stage |
+| `SI_LINK_CHECK` | After each incremental link, link every file again and say which came out otherwise |
+| `SI_SETTLE_CHECK` | When what the sources define is worked out again, check that reading again only the files it now tells otherwise comes to what reading every file again would |
+
+```sh
+SI_COND_WHY=smp.h:42 norn index ~/src/linux --out /tmp/idx
+```
 
 ## Exit status and errors
 
