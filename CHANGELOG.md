@@ -1,26 +1,8 @@
 # Changelog
 
-## Unreleased
-
-- On a function's own name, the Relation view, the call hierarchy and `si/relation` take that function, not another file's of the same name: asked from where a `static` function is defined, they answered for the first of its name anywhere (`helper` of `s2.c` for `helper` of `s1.c`), with no sign of it. In U-Boot, 2,856 function names are defined in more than one file.
-- `si/relation` with `"excluded": true` also lists, apart, the callers in branches the build's configuration switches off (with `c_cpp_properties.json` or an Eclipse `.cproject`, an `#ifdef` of a name it does not define), each with the `#if` that does: "no callers" under one configuration need not be none under another. See [the language server protocol](https://github.com/humphrey0925/norn/blob/master/docs/lsp-api.md#sirelation).
-
-### VS Code
-
-- The **Norn** output is there from the start (before, it appeared only once something was written to it, a new one at each restart, so it was missing from the Output list). Each start of the indexer is written to it: the executable, its arguments, and the variables below.
-- `norn.server.env`: environment variables the indexer runs with, for its diagnostics (`SI_COND_WHY`, `SI_EDGE_WHY`, `NORN_TRACE` and the others), without starting VS Code from a shell that sets them. The indexer restarts when it changes.
-- `norn.trace.server` is in the settings (`off`, `messages`, `verbose`): each request between VS Code and the indexer, in the **Norn** output.
-- The user guide says how to find out why Norn does what it does, and [the command line](docs/cli.md#diagnostics) lists the diagnostics.
-
-### More accurate
-
-- A macro the build's configuration defines and code uses, with a name or a call for a value (`-DLOG=uart_log`, `-DWRAP(f,x)=f##_impl(x)`, a `#define` in a condition file, `defines` in `.norn/config.json`), is expanded where no file's own definition of it is there, as the compiler has it from its command line. Before, such a macro was not expanded at all: `LOG("x")` reached nothing, a macro of the sources calling it reached nothing, and `-Dmy_open=my_open64` left `my_open(4)` on `my_open`. A header's `#ifndef LOG` default the configuration switches off is not used instead, nor a header that is not included. On 4244 files of system headers, settings whose values are numbers (as a Kconfig `.config`'s) give the same graph byte for byte; with `-Dfopen=fopen64` and others, 10 more call edges, all to `fopen64`.
-- A condition on a macro whose value names a switch a source file changes before it includes the header (`#define DBGV DEBUGX`, `#if DBGV`, and a file that does `#undef DEBUGX` first) is read per compilation, as one naming the switch itself already was.
-- A source file that defines or undefines, before it includes a header, a name the build's files settle (a `.config` that says `# CONFIG_FOO is not set`, a compilation database's `-D`, an IDE project) is read as the compiler reads it: in that file's compilation the header's `#ifdef CONFIG_FOO` is taken the other way, and the macro it defines there is the one used. Before, the build's value was taken in every compilation, and a call through the macro had one definite, wrong target. A header the compilations then read differently is left open at the conditions that name such a name, and each compilation takes the definition it reads. What is written in `.norn/config.json`'s `defines` and `undefines` still has the last word. On 4244 files of system headers the 6,011,810 call edges come out the same, with one more conditional `#define` (php.h's `#ifndef NDEBUG`).
-
 ## 0.26.0
 
-**For AI agents, C++ as clang reads it, and saving after an `#if` in seconds**
+**For AI agents, C++ as clang reads it, macros as the build defines them, and saving after an `#if` in seconds**
 
 ### For AI agents
 
@@ -41,9 +23,20 @@
 
 - A function stored in a struct's initializer under an `#elif` is stored: `{ #if A fa, #elif B fb, #else fc #endif }` had only `fa` and `fc` (each `#if` group of an initializer was read by its first branch and its `#else`; now by each of its branches). And under a configuration, a branch it switches off in an initializer stores nothing, as anywhere else.
 - `find_callees` (MCP) lists, at a macro a function uses, what the macro calls there, through members and variables too: for `LOG("x")` that is `con.send("x")`, the functions `send` can hold, marked `— via macro LOG`, as `find_callers` of those functions already listed the function.
-
 - An include from a source file is looked up first from the outermost folder it is in that holds the name (`<rpc/util.h>` in Bitcoin Core's `src/rpc/mempool.cpp` is `src/rpc/util.h`, not `src/wallet/rpc/util.h`), as the build's `-I` would have it.
 - An include is not looked up in another program's copy of the tree (Linux's `tools/include/`, a copy of `include/`) where the tree has the file itself: through `tools/include/asm/barrier.h`, the copies of the kernel's headers came into every compilation, and `list_for_each_entry` had two definitions everywhere.
+- A macro the build's configuration defines and code uses, with a name or a call for a value (`-DLOG=uart_log`, `-DWRAP(f,x)=f##_impl(x)`, a `#define` in a condition file, `defines` in `.norn/config.json`), is expanded where no file's own definition of it is there, as the compiler has it from its command line. Before, such a macro was not expanded at all: `LOG("x")` reached nothing, a macro of the sources calling it reached nothing, and `-Dmy_open=my_open64` left `my_open(4)` on `my_open`. A header's `#ifndef LOG` default the configuration switches off is not used instead, nor a header that is not included. On 4244 files of system headers, settings whose values are numbers (as a Kconfig `.config`'s) give the same graph byte for byte; with `-Dfopen=fopen64` and others, 10 more call edges, all to `fopen64`.
+- A condition on a macro whose value names a switch a source file changes before it includes the header (`#define DBGV DEBUGX`, `#if DBGV`, and a file that does `#undef DEBUGX` first) is read per compilation, as one naming the switch itself already was.
+- A source file that defines or undefines, before it includes a header, a name the build's files settle (a `.config` that says `# CONFIG_FOO is not set`, a compilation database's `-D`, an IDE project) is read as the compiler reads it: in that file's compilation the header's `#ifdef CONFIG_FOO` is taken the other way, and the macro it defines there is the one used. Before, the build's value was taken in every compilation, and a call through the macro had one definite, wrong target. A header the compilations then read differently is left open at the conditions that name such a name, and each compilation takes the definition it reads. What is written in `.norn/config.json`'s `defines` and `undefines` still has the last word. On 4244 files of system headers the 6,011,810 call edges come out the same, with one more conditional `#define` (php.h's `#ifndef NDEBUG`).
+
+### VS Code
+
+- On a function's own name, the Relation view, the call hierarchy and `si/relation` take that function, not another file's of the same name: asked from where a `static` function is defined, they answered for the first of its name anywhere (`helper` of `s2.c` for `helper` of `s1.c`), with no sign of it. In U-Boot, 2,856 function names are defined in more than one file.
+- `si/relation` with `"excluded": true` also lists, apart, the callers in branches the build's configuration switches off (with `c_cpp_properties.json` or an Eclipse `.cproject`, an `#ifdef` of a name it does not define), each with the `#if` that does: "no callers" under one configuration need not be none under another. See [the language server protocol](https://github.com/humphrey0925/norn/blob/master/docs/lsp-api.md#sirelation).
+- The **Norn** output is there from the start (before, it appeared only once something was written to it, a new one at each restart, so it was missing from the Output list). Each start of the indexer is written to it: the executable, its arguments, and the variables below.
+- `norn.server.env`: environment variables the indexer runs with, for its diagnostics (`SI_COND_WHY`, `SI_EDGE_WHY`, `NORN_TRACE` and the others), without starting VS Code from a shell that sets them. The indexer restarts when it changes.
+- `norn.trace.server` is in the settings (`off`, `messages`, `verbose`): each request between VS Code and the indexer, in the **Norn** output.
+- The user guide says how to find out why Norn does what it does, and [the command line](https://github.com/humphrey0925/norn/blob/master/docs/cli.md#diagnostics) lists the diagnostics.
 
 ### C++
 
