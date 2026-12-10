@@ -11,6 +11,7 @@ C 原始碼建索引，查詢符號和呼叫關係，提供給腳本、編輯器
   [`sample`](#sample)、[`bench-query`](#bench-query)、[`bench-incr`](#bench-incr)
 - [結果的格式](#結果的格式)
 - [專案設定](#專案設定)
+- [診斷](#診斷)
 - [結束碼與錯誤](#結束碼與錯誤)
 
 ## 安裝
@@ -350,6 +351,28 @@ Keil、IAR、Visual Studio、`compile_commands.json`、`compile_flags.txt`、`pl
 `c_cpp_properties.json`、Makefile 和 `CMakeLists.txt`，以及 Kconfig build 的
 `include/generated/autoconf.h` 或 `.config`。可以寫哪些設定，見
 [使用指南](norn-guide.zh-TW.md#10-編譯條件)和 [`cond.rs`](../crates/si-core/src/cond.rs)。
+
+## 診斷
+
+讓索引程式在標準錯誤輸出（VS Code 裡是 **Norn** 輸出，用 `norn.server.env` 設定）說明它做了什麼、為什麼的環境變數。都預設關閉；有些會讓它變慢。
+
+| 變數 | 說明 |
+|---|---|
+| `NORN_TRACE=<檔案>` | （`lsp` 與擴充套件）每個請求與時間、每次索引更新的成本、當機時的 backtrace，附加寫進該檔案 |
+| `SI_COND_WHY=<路徑結尾>:<行號>` | 每個讀到該檔案的編譯單元怎麼判那一行的 `#if` 或 `#elif`，以及是哪些名稱決定的（`smp.h:42`） |
+| `SI_COND_WHY_UNIT=<路徑結尾>` | 搭配 `SI_COND_WHY`：只看那個原始檔的編譯單元 |
+| `SI_EDGE_WHY=<名稱>[,<名稱>...]` | 對這些名稱的呼叫為什麼被標成「可能」是找到的那個函式 |
+| `SI_HINT_WHY=<成員>` | 用到這個名稱的成員時，物件的型別是怎麼推出來的 |
+| `SI_KBUILD_WHY` | Kbuild makefile 判定這個組態不建置的檔案 |
+| `SI_START_PROFILE`、`SI_UPDATE_PROFILE`、`SI_LINK_PROFILE` | 啟動、更新、連結的時間花在哪裡，以及為什麼整個重新連結 |
+| `SI_EXPAND_PROFILE`、`SI_COND_PROFILE`、`SI_SCOPE_PROFILE` | 巨集展開、編譯條件、索引範圍的同樣資訊 |
+| `SI_MEM_PROFILE` | 每個階段的記憶體用量 |
+| `SI_LINK_CHECK` | 每次增量連結後再把每個檔案連結一次，列出結果不同的檔案 |
+| `SI_SETTLE_CHECK` | 重新推算原始碼定義的巨集時，檢查只重讀受影響的檔案，結果是否和每個檔案都重讀一樣 |
+
+```sh
+SI_COND_WHY=smp.h:42 norn index ~/src/linux --out /tmp/idx
+```
 
 ## 結束碼與錯誤
 

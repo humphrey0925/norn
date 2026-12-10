@@ -372,6 +372,8 @@ Norn 不提供編譯錯誤的紅色波浪線：那要由編譯器產生。
 | 設定 | 預設 | 說明 |
 |---|---|---|
 | `norn.serverPath` | 空白 | 留空使用內建的索引程式。只有要改用自己建置的版本時才填完整路徑 |
+| `norn.server.env` | 空白 | 索引程式執行時額外帶的環境變數，用來查它為什麼這樣做（見第 15 節） |
+| `norn.trace.server` | 關 | 把 VS Code 和索引程式之間的每個請求寫到 **Norn** 輸出：`messages` 只列名稱，`verbose` 連內容一起 |
 | `norn.cache.enabled` | 開 | 把索引存在磁碟，下次開啟只處理有變動的檔案 |
 | `norn.cache.directory` | 空白 | 索引存放位置。留空為工作區的 `.norn/cache` |
 | `norn.mcp.enabled` | 開 | 把索引的工具提供給 VS Code 裡的 AI agent，例如 Copilot 的 agent 模式（只在本機的 MCP 伺服器，用同一份索引回答；需要 VS Code 1.101 以上） |
@@ -413,6 +415,13 @@ Norn 同時也是標準的語言伺服器，所以 VS Code 內建的操作一樣
 
 - 訊息若提到內建伺服器不見了（built-in server is missing）：防毒軟體可能把擴充套件裡的 `norn.exe` 移除了。重新安裝擴充套件，並把它加入防毒軟體的例外；或從 [Release](https://github.com/humphrey0925/norn/releases) 下載你平台的索引程式，放到固定位置，在 `norn.serverPath` 填入完整路徑。
 - 檢查 `norn.serverPath` 是否填了一個已不存在的路徑；清空就會使用內建的。
+
+**想知道 Norn 為什麼這樣做**
+
+打開輸出面板（`Ctrl+Shift+U`），選 **Norn**：每次啟動索引程式都會記在這裡，包括執行檔、參數和下面的環境變數，索引程式自己輸出的訊息也在這裡。接著可以：
+
+- 把 `norn.trace.server` 設成 `verbose`：列出每個請求和回應。
+- 用 `norn.server.env` 開啟索引程式的診斷，例如 `{ "SI_COND_WHY": "smp.h:42" }`（每個讀到 `smp.h` 的編譯單元怎麼判第 42 行的 `#if`，以及原因）、`{ "SI_EDGE_WHY": "uart_send" }`（對 `uart_send` 的呼叫為什麼被標成「可能」），或 `{ "NORN_TRACE": "C:\\temp\\norn-trace.log" }`（把每個請求和時間、當機時的 backtrace 寫進那個檔案）。改了之後索引程式會自動重啟；查完記得拿掉，有些會讓它變慢。完整清單見[命令列說明](cli.zh-TW.md#診斷)。
 
 **同時出現兩套檢視，或索引跑了兩次**
 
