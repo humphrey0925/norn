@@ -39,8 +39,8 @@ jobs:
           - { vsc: win32-arm64, rust: aarch64-pc-windows-msvc, os: windows-2025, run: none }
           - { vsc: linux-x64, rust: x86_64-unknown-linux-musl, os: ubuntu-24.04, zig: true, run: "" }
           - { vsc: linux-arm64, rust: aarch64-unknown-linux-musl, os: ubuntu-24.04, zig: true, run: qemu-aarch64-static }
-          - { vsc: darwin-arm64, rust: aarch64-apple-darwin, os: macos-14, run: "" }
-          - { vsc: darwin-x64, rust: x86_64-apple-darwin, os: macos-14, run: "arch -x86_64" }
+          - { vsc: darwin-arm64, rust: aarch64-apple-darwin, os: macos-15, run: "" }
+          - { vsc: darwin-x64, rust: x86_64-apple-darwin, os: macos-15, run: "arch -x86_64" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -120,7 +120,7 @@ jobs:
         include:
           - { vsc: win32-x64, os: windows-2025 }
           - { vsc: linux-x64, os: ubuntu-24.04 }
-          - { vsc: darwin-arm64, os: macos-14 }
+          - { vsc: darwin-arm64, os: macos-15 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
