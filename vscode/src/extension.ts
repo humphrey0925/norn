@@ -15,6 +15,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import * as jsonc from "jsonc-parser";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
+import { eideSourceRoot } from "./eide";
 
 /** A symbol as the server's `si/*` requests describe it. */
 interface Entry {
@@ -64,6 +65,20 @@ const ICONS: Record<string, string> = {
 /** C and C++ sources and headers, as the server reads them. */
 const SOURCE = /\.(c|h|cc|cpp|cxx|c\+\+|hh|hpp|hxx|h\+\+|inl|ipp|tcc)$/i;
 const SOURCE_GLOB = "**/*.{c,h,cc,cpp,cxx,c++,hh,hpp,hxx,h++,inl,ipp,tcc}";
+
+/** The folder indexed: the workspace's first folder, or, where that is a
+ *  folder EIDE made for a project whose sources are above it, that one. */
+function projectRoot(): vscode.Uri | undefined {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const above = folder?.scheme === "file" ? eideSourceRoot(folder.fsPath) : undefined;
+  return above ? vscode.Uri.file(above) : folder;
+}
+
+/** `glob` under the folder indexed, which need not be in the workspace. */
+function underRoot(glob: string): vscode.GlobPattern {
+  const root = projectRoot();
+  return root && root.toString() !== vscode.workspace.workspaceFolders?.[0]?.uri.toString() ? new vscode.RelativePattern(root, glob) : glob;
+}
 
 const KIND_NAMES: Record<string, string> = {
   function: "function", macro: "macro", struct: "struct", union: "union", enum: "enum", enum_const: "enumerator",
@@ -423,7 +438,7 @@ class ScopeTree implements vscode.TreeDataProvider<string> {
   }
 
   private root(): vscode.Uri | undefined {
-    return vscode.workspace.workspaceFolders?.[0]?.uri;
+    return projectRoot();
   }
 
   async load() {
@@ -690,7 +705,7 @@ async function registerCppProvider(context: vscode.ExtensionContext, root: strin
  *  `norn.*`; and whoever still has the extension of the old name
  *  installed is told to remove it, since both would index the folder. */
 async function fromSi(context: vscode.ExtensionContext) {
-  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const root = projectRoot()?.fsPath;
   if (root && fs.existsSync(path.join(root, ".si")) && !fs.existsSync(path.join(root, ".norn"))) {
     try {
       fs.renameSync(path.join(root, ".si"), path.join(root, ".norn"));
@@ -1501,6 +1516,11 @@ function serverCommand(): { command: string; args: string[] } {
   const config = vscode.workspace.getConfiguration("norn");
   const aliases = config.get<string[]>("includeAliases", []);
   const args = ["lsp", ...aliases.flatMap((a) => ["--include-alias", a])];
+  // A root other than the workspace's (an EIDE project's sources) is named.
+  const root = projectRoot();
+  if (root && root.toString() !== vscode.workspace.workspaceFolders?.[0]?.uri.toString()) {
+    args.push(root.fsPath);
+  }
   // The index is kept between sessions unless told otherwise.
   if (!config.get<boolean>("cache.enabled", true)) {
     args.push("--no-cache");
@@ -1712,7 +1732,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
   /** Pass the conditions in force on to the C/C++ extension, when asked
    *  to (`norn.conditions.updateCppProperties`) or told to now. */
   function toCpp(s: ConditionState, asked = false) {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const root = projectRoot()?.fsPath;
     const on = vscode.workspace.getConfiguration("norn").get<boolean>("conditions.updateCppProperties");
     if (!root || !(asked || on) || !s.active) {
       return;
@@ -1781,7 +1801,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
   });
   conditionsView = vscode.window.createTreeView("norn.conditions", { treeDataProvider: conditions });
   {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const root = projectRoot()?.fsPath;
     if (root) {
       void registerCppProvider(context, root, () => conditions.state).then((changed) => {
         cppChanged = changed;
@@ -1821,7 +1841,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
    *  a very large tree is not something to do unasked: offer to choose the
    *  folders first. Returns false if the user backed out. */
   async function firstTime(): Promise<boolean> {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const root = projectRoot()?.fsPath;
     if (!root || fs.existsSync(path.join(root, ".norn", "config.json"))) {
       return true;
     }
@@ -1909,12 +1929,12 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
     const serverOptions: ServerOptions = {
       command,
       args,
-      options: { cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath, env: named.length ? { ...process.env, ...env } : undefined },
+      options: { cwd: projectRoot()?.fsPath, env: named.length ? { ...process.env, ...env } : undefined },
     };
     const clientOptions: LanguageClientOptions = {
       documentSelector: selector as LanguageClientOptions["documentSelector"],
       outputChannel: output,
-      synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher(SOURCE_GLOB) },
+      synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher(underRoot(SOURCE_GLOB)) },
       // Beside the C/C++ extension, the server's hover says only what that
       // one's does not (a macro's value).
       // (Its IntelliSense off, Norn gives what it would: hovers, completion.)
@@ -2159,7 +2179,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
       return text ? conditions.undefine(text.trim()) : undefined;
     }),
     vscode.commands.registerCommand("norn.conditions.addFile", async (arg?: unknown) => {
-      const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+      const root = projectRoot();
       let file = typeof arg === "string" ? arg : undefined;
       if (!file && root) {
         const picked = await vscode.window.showOpenDialog({ defaultUri: root, canSelectMany: false, openLabel: "Read Conditions from This File", title: "A header of #define lines, or a Kconfig .config" });
@@ -2227,7 +2247,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
     // own description changed in its tool: taken up without being asked,
     // a moment after the last write.
     (() => {
-      const watcher = vscode.workspace.createFileSystemWatcher("**/{.norn/config.json,.cproject,*.uvprojx,*.uvproj,*.ewp,*.vcxproj,compile_commands.json,compile_flags.txt,platformio.ini,c_cpp_properties.json}");
+      const watcher = vscode.workspace.createFileSystemWatcher(underRoot("**/{.norn/config.json,.cproject,*.uvprojx,*.uvproj,*.ewp,*.vcxproj,compile_commands.json,compile_flags.txt,platformio.ini,c_cpp_properties.json}"));
       let soon: NodeJS.Timeout | undefined;
       const changed = () => {
         clearTimeout(soon);

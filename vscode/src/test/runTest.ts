@@ -39,9 +39,50 @@ async function startup(folder: string) {
   }
 }
 
+/** `eide`: an IAR project as EIDE imports it, opened as EIDE opens it. */
+async function eide() {
+  const made = fs.mkdtempSync(path.join(os.tmpdir(), "norn-eide-"));
+  const project = path.join(made, "Blinky");
+  const files: Record<string, string> = {
+    "inc/led.h": "#ifndef LED_H\n#define LED_H\nvoid led_init(void);\n#ifdef USE_PWM\nvoid led_pwm(int duty);\n#else\nvoid led_toggle(void);\n#endif\n#endif\n",
+    "src/led.c": "#include \"led.h\"\nstatic int state;\nvoid led_init(void) { state = 0; }\n#ifdef USE_PWM\nvoid led_pwm(int duty) { state = duty; }\n#else\nvoid led_toggle(void) { state = !state; }\n#endif\n",
+    "src/main.c": "#include \"led.h\"\nint main(void) {\n  led_init();\n#ifdef USE_PWM\n  led_pwm(50);\n#else\n  led_toggle();\n#endif\n  return 0;\n}\n",
+    "Blinky.eww": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<workspace><project><path>$WS_DIR$\\Blinky.ewp</path></project></workspace>\n",
+    "Blinky.ewp": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project><configuration><name>Debug</name><settings><name>ICCARM</name><data><option><name>CCDefines</name><state>USE_PWM</state></option><option><name>CCIncludePath2</name><state>$PROJ_DIR$\\inc</state></option></data></settings></configuration><group><name>App</name><file><name>$PROJ_DIR$\\src\\main.c</name></file><file><name>$PROJ_DIR$\\src\\led.c</name></file></group></project>\n",
+    // What EIDE writes when it imports the .eww (src/EIDEProjectExplorer.ts, ImportIarProject).
+    "Blinky/.eide/eide.yml": "version: \"4.0\"\nname: Blinky\ntype: ARM\nvirtualFolder:\n  name: <virtual_root>\n  files: []\n  folders:\n    - name: App\n      files:\n        - path: ${PROJ_DIR}/src/main.c\n        - path: ${PROJ_DIR}/src/led.c\n      folders: []\noutDir: build\n",
+    "Blinky/.eide/env.ini": "###########################################################\n#              project environment variables\n###########################################################\n\nPROJ_DIR = ..\n",
+    "Blinky/Blinky.code-workspace": JSON.stringify({ folders: [{ path: "." }] }, undefined, 4),
+    // A scope on file: the first-time question is for people, not for a test.
+    ".norn/config.json": JSON.stringify({ include: [], exclude: [] }),
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(project, rel)), { recursive: true });
+    fs.writeFileSync(path.join(project, rel), text);
+  }
+  const user = fs.mkdtempSync(path.join(os.tmpdir(), "norn-eide-user-"));
+  fs.mkdirSync(path.join(user, "User"), { recursive: true });
+  const server = path.resolve(__dirname, "../../..", "target", "release", process.platform === "win32" ? "norn.exe" : "norn");
+  fs.writeFileSync(path.join(user, "User", "settings.json"), JSON.stringify({ "norn.serverPath": server, "workbench.startupEditor": "none" }));
+  try {
+    await runTests({
+      vscodeExecutablePath: await vscode(),
+      extensionDevelopmentPath: path.resolve(__dirname, "../.."),
+      extensionTestsPath: path.resolve(__dirname, "./eide"),
+      launchArgs: [path.join(project, "Blinky", "Blinky.code-workspace"), "--user-data-dir", user, "--disable-extensions"],
+    });
+  } finally {
+    fs.rmSync(made, { recursive: true, force: true });
+    fs.rmSync(user, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   if (process.argv[2] === "startup") {
     return startup(path.resolve(process.argv[3]));
+  }
+  if (process.argv[2] === "eide") {
+    return eide();
   }
   const root = path.resolve(__dirname, "../../..");
   // `packaged [file.vsix]`: the extension as its package installs it, its
