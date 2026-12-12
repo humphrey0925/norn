@@ -16,6 +16,7 @@ import * as vscode from "vscode";
 import * as jsonc from "jsonc-parser";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
 import { eideSourceRoot } from "./eide";
+import { clangdOwner, eideClangd, eideTargets, writeClangd } from "./eideClangd";
 
 /** A symbol as the server's `si/*` requests describe it. */
 interface Entry {
@@ -1631,6 +1632,62 @@ async function format(doc: vscode.TextDocument, exe: string, lines?: [number, nu
   return [vscode.TextEdit.replace(new vscode.Range(doc.positionAt(a), doc.positionAt(text.length - e)), out.slice(a, out.length - e))];
 }
 
+/** For an IAR project EIDE imported, with clangd here: a `.clangd` where
+ *  the sources are, which clangd reads, for the one EIDE writes where they
+ *  are not (see `eideClangd.ts`). Asked for once; Norn's own kept in step as
+ *  EIDE builds; anyone else's `.clangd` left alone. */
+function eideClangdFor(context: vscode.ExtensionContext, say: (line: string) => void) {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const root = folder?.scheme === "file" ? eideSourceRoot(folder.fsPath) : undefined;
+  if (!folder || !root || !vscode.extensions.getExtension("llvm-vs-code-extensions.vscode-clangd")) {
+    return;
+  }
+  const declined = "norn.eideClangd.declined";
+  const write = (text: string) => {
+    try {
+      if (writeClangd(root, text)) {
+        say(`Wrote ${path.join(root, ".clangd")} for clangd`);
+        void vscode.commands.executeCommand("clangd.restart").then(undefined, () => undefined);
+      }
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Norn could not write ${path.join(root, ".clangd")}: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+  const update = () => {
+    const text = eideClangd(folder.fsPath, root);
+    const owner = clangdOwner(root);
+    if (!text || owner === "other") {
+      return;
+    }
+    if (owner === "norn") {
+      write(text);
+      return;
+    }
+    if (context.workspaceState.get(declined)) {
+      return;
+    }
+    void vscode.window
+      .showInformationMessage(
+        `clangd finds no compile commands for this IAR project: EIDE's .clangd is in ${path.basename(folder.fsPath)}, below the sources. Write a .clangd in ${root} that points clangd at EIDE's compile_commands.json and leaves out what only IAR understands?`,
+        "Write .clangd",
+        "Not for This Project",
+      )
+      .then((pick) => {
+        if (pick === "Write .clangd") {
+          write(eideClangd(folder.fsPath, root) ?? text);
+        } else if (pick) {
+          void context.workspaceState.update(declined, true);
+        }
+      });
+  };
+  update();
+  // The database is that of the target built last: follow EIDE's builds.
+  const outDir = eideTargets(folder.fsPath)?.outDir ?? "build";
+  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, `${outDir}/*/compile_commands.json`));
+  const onBuild = () => clangdOwner(root) === "norn" && update();
+  context.subscriptions.push(watcher, watcher.onDidCreate(onBuild), watcher.onDidChange(onBuild));
+}
+
 export async function activate(context: vscode.ExtensionContext) {
   home = context.extensionUri;
   // One channel for the server's whole life, there from the start: what
@@ -1809,6 +1866,7 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
       });
     }
   }
+  eideClangdFor(context, say);
   const validName = (v: string) => (/^[A-Za-z_][A-Za-z0-9_]*(\s*=.*)?$/.test(v.trim()) ? undefined : "A macro name, optionally followed by =value");
   async function sync() {
     const r = await busy("norn.scope", "syncing", () => ask<Synced>("si/sync", {}));
