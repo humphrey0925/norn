@@ -26,7 +26,9 @@
     "onLanguage:cpp",
     "workspaceContains:**/*.c",
     "workspaceContains:**/*.cpp",
-    "workspaceContains:**/*.cc"
+    "workspaceContains:**/*.cc",
+    "workspaceContains:.eide/eide.yml",
+    "workspaceContains:.eide/eide.json"
   ],
   "contributes": {
     "mcpServerDefinitionProviders": [
