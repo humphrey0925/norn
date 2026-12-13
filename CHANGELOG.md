@@ -37,6 +37,8 @@
 - `norn.server.env`: environment variables the indexer runs with, for its diagnostics (`SI_COND_WHY`, `SI_EDGE_WHY`, `NORN_TRACE` and the others), without starting VS Code from a shell that sets them. The indexer restarts when it changes.
 - `norn.trace.server` is in the settings (`off`, `messages`, `verbose`): each request between VS Code and the indexer, in the **Norn** output.
 - The user guide says how to find out why Norn does what it does, and [the command line](https://github.com/humphrey0925/norn/blob/master/docs/cli.md#diagnostics) lists the diagnostics.
+- An IAR project that EIDE imported is indexed from the folder above the one EIDE opens (`PROJ_DIR` in `.eide/env.ini`), where its sources and `.ewp` are; before, Norn indexed EIDE's folder and found nothing ([#11](https://github.com/humphrey0925/norn/issues/11)).
+- With the clangd extension, Norn offers once to write a `.clangd` where such a project's sources are, since clangd never reads the one EIDE writes in its own folder below them. It points clangd at EIDE's `compile_commands.json`, leaves out IAR's options and keywords, and follows EIDE's builds; a `.clangd` Norn did not write is left alone ([#11](https://github.com/humphrey0925/norn/issues/11)).
 
 ### C++
 
