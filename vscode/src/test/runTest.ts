@@ -39,26 +39,40 @@ async function startup(folder: string) {
   }
 }
 
-/** `eide`: an IAR project as EIDE imports it, opened as EIDE opens it. */
-async function eide() {
+/** `eide`: an IAR or Keil project as EIDE imports it, opened as EIDE opens
+ *  it. `ide` is the folder the IDE's files are in: the sources' own, or one
+ *  beside them, as STM32CubeMX has it (`EWARM/`, `MDK-ARM/`). */
+async function eide(ide: string, keil = false) {
   const made = fs.mkdtempSync(path.join(os.tmpdir(), "norn-eide-"));
   const project = path.join(made, "Blinky");
+  const iar = ide ? `${ide}/` : "";
   const files: Record<string, string> = {
     "inc/led.h": "#ifndef LED_H\n#define LED_H\nvoid led_init(void);\n#ifdef USE_PWM\nvoid led_pwm(int duty);\n#else\nvoid led_toggle(void);\n#endif\n#endif\n",
     "src/led.c": "#include \"led.h\"\nstatic int state;\nvoid led_init(void) { state = 0; }\n#ifdef USE_PWM\nvoid led_pwm(int duty) { state = duty; }\n#else\nvoid led_toggle(void) { state = !state; }\n#endif\n",
     "src/main.c": "#include \"led.h\"\nint main(void) {\n  led_init();\n#ifdef USE_PWM\n  led_pwm(50);\n#else\n  led_toggle();\n#endif\n  return 0;\n}\n",
-    "Blinky.eww": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<workspace><project><path>$WS_DIR$\\Blinky.ewp</path></project></workspace>\n",
-    "Blinky.ewp": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project><configuration><name>Debug</name><settings><name>ICCARM</name><data><option><name>CCDefines</name><state>USE_PWM</state></option><option><name>CCIncludePath2</name><state>$PROJ_DIR$\\inc</state></option></data></settings></configuration><group><name>App</name><file><name>$PROJ_DIR$\\src\\main.c</name></file><file><name>$PROJ_DIR$\\src\\led.c</name></file></group></project>\n",
+    [`${iar}Blinky.eww`]: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<workspace><project><path>$WS_DIR$\\Blinky.ewp</path></project></workspace>\n",
+    [`${iar}Blinky.ewp`]: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project><configuration><name>Debug</name><settings><name>ICCARM</name><data><option><name>CCDefines</name><state>USE_PWM</state></option><option><name>CCIncludePath2</name><state>$PROJ_DIR$\\inc</state></option></data></settings></configuration><group><name>App</name><file><name>$PROJ_DIR$\\src\\main.c</name></file><file><name>$PROJ_DIR$\\src\\led.c</name></file></group></project>\n",
     // What EIDE writes when it imports the .eww (src/EIDEProjectExplorer.ts, ImportIarProject).
-    "Blinky/.eide/eide.yml": "version: \"4.0\"\nname: Blinky\ntype: ARM\nvirtualFolder:\n  name: <virtual_root>\n  files: []\n  folders:\n    - name: App\n      files:\n        - path: ${PROJ_DIR}/src/main.c\n        - path: ${PROJ_DIR}/src/led.c\n      folders: []\noutDir: build\n",
-    "Blinky/.eide/env.ini": "###########################################################\n#              project environment variables\n###########################################################\n\nPROJ_DIR = ..\n",
-    "Blinky/Blinky.code-workspace": JSON.stringify({ folders: [{ path: "." }] }, undefined, 4),
+    [`${iar}Blinky/.eide/eide.yml`]: "version: \"4.0\"\nname: Blinky\ntype: ARM\nvirtualFolder:\n  name: <virtual_root>\n  files: []\n  folders:\n    - name: App\n      files:\n        - path: ${PROJ_DIR}/src/main.c\n        - path: ${PROJ_DIR}/src/led.c\n      folders: []\noutDir: build\n",
+    [`${iar}Blinky/.eide/env.ini`]: "###########################################################\n#              project environment variables\n###########################################################\n\nPROJ_DIR = ..\n",
+    [`${iar}Blinky/Blinky.code-workspace`]: JSON.stringify({ folders: [{ path: "." }] }, undefined, 4),
     // A scope on file: the first-time question is for people, not for a test.
     ".norn/config.json": JSON.stringify({ include: [], exclude: [] }),
   };
+  if (keil) {
+    // EIDE keeps a Keil project in the `.uvprojx`'s own folder (ImportKeilProject).
+    for (const rel of Object.keys(files).filter((f) => /Blinky\.e|Blinky\//.test(f))) {
+      delete files[rel];
+    }
+    const up = ide ? "../" : "";
+    files[`${iar}Blinky.uvprojx`] = `<?xml version="1.0" encoding="UTF-8"?>\n<Project><Targets><Target><TargetName>Debug</TargetName><TargetOption><TargetArmAds><Cads><VariousControls><Define>USE_PWM</Define><IncludePath>${up}inc</IncludePath></VariousControls></Cads></TargetArmAds></TargetOption></Target></Targets></Project>\n`;
+    files[`${iar}.eide/eide.yml`] = `version: "4.0"\nname: Blinky\ntype: ARM\nsrcDirs: []\nvirtualFolder:\n  name: <virtual_root>\n  files: []\n  folders:\n    - name: App\n      files:\n        - path: ${up}src/main.c\n        - path: ${up}src/led.c\n      folders: []\noutDir: build\ntargets:\n  Debug:\n    toolchain: AC5\n    cppPreprocessAttrs:\n      incList:\n        - ${up}inc\n`;
+    files[`${iar}.eide/env.ini`] = "[Debug]\nKEIL_OUTPUT_DIR=Objects\n";
+    files[`${iar}Blinky.code-workspace`] = JSON.stringify({ folders: [{ path: "." }] });
+  }
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(project, rel)), { recursive: true });
-    fs.writeFileSync(path.join(project, rel), text);
+    fs.writeFileSync(path.join(project, rel), ide ? text.replace(/(\$PROJ_DIR\$\\|\$\{PROJ_DIR\}\/)(?=inc|src)/g, (dir) => `${dir}..${dir.at(-1)}`) : text);
   }
   const user = fs.mkdtempSync(path.join(os.tmpdir(), "norn-eide-user-"));
   fs.mkdirSync(path.join(user, "User"), { recursive: true });
@@ -69,7 +83,7 @@ async function eide() {
       vscodeExecutablePath: await vscode(),
       extensionDevelopmentPath: path.resolve(__dirname, "../.."),
       extensionTestsPath: path.resolve(__dirname, "./eide"),
-      launchArgs: [path.join(project, "Blinky", "Blinky.code-workspace"), "--user-data-dir", user, "--disable-extensions"],
+      launchArgs: [path.join(project, ide, ...(keil ? [] : ["Blinky"]), "Blinky.code-workspace"), "--user-data-dir", user, "--disable-extensions"],
     });
   } finally {
     fs.rmSync(made, { recursive: true, force: true });
@@ -82,7 +96,10 @@ async function main() {
     return startup(path.resolve(process.argv[3]));
   }
   if (process.argv[2] === "eide") {
-    return eide();
+    await eide("");
+    await eide("EWARM");
+    await eide("", true);
+    return eide("MDK-ARM", true);
   }
   const root = path.resolve(__dirname, "../../..");
   // `packaged [file.vsix]`: the extension as its package installs it, its

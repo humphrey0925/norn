@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### VS Code
+
+- A project that EIDE imported is indexed from the folder that holds all its sources, also where the IDE's own files are in a folder beside them, as STM32CubeMX makes it (`EWARM/`, `MDK-ARM/` or `STM32CubeIDE/` next to `Core/` and `Drivers/`): the nearest folder above with the files and folders EIDE lists. For IAR, Keil and Eclipse (STM32CubeIDE) projects, and EIDE's own that use files from elsewhere. Before, the project file's folder was indexed at most (IAR), or EIDE's (the others), and Relation, Context and Index Scope had nothing for the sources ([#11](https://github.com/humphrey0925/norn/issues/11)). A project with everything in its folder is indexed as before, and Keil's own headers and packs do not count. Projects of older EIDE versions (`eide.json`, with `\` in its paths) are read too. A folder EIDE made for an IAR project, copied or cloned without that project, is indexed by itself; before, the folder above was, with whatever else is in it.
+- Such a project is asked about once more, as its `.norn` is now in that folder. Conditions given by hand where it was before are taken over; the old `.norn` is left as it is.
+- For such a project the first-time question has **Only This Project's Folders** too: the folders EIDE lists, for an example inside a whole STM32Cube package (237 files instead of 14,467 in STM32CubeF4, and `BSP_LED_Init` is the example's own board's). The configuration of the project file EIDE imported is the one in force, rather than the first found in the tree. Another project opened there afterwards is offered the same.
+- The `.clangd` Norn writes for an IAR project goes to that folder, where clangd finds it for all the sources; one 0.26.0 wrote beside the `.eww` is kept in step.
+
+### Fixed
+
+- The language server stopped when asked about a file outside the folder indexed whose path has Chinese (or other non-ASCII) characters at the wrong place.
+
 ## 0.26.0
 
 **For AI agents, C++ as clang reads it, macros as the build defines them, and saving after an `#if` in seconds**

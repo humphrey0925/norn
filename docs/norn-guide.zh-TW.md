@@ -76,6 +76,8 @@ Norn 在 0.18.1 以前叫做 SI Code Index。因為名稱和識別碼都換了�
 3. 第一次會跳出詢問，二選一：
    - **Index Everything**：索引整個資料夾。
    - **Choose Folders First**：先在「Index Scope」勾選要索引的資料夾，再按套用。專案很大、只關心其中一部分時選這個。
+
+   用 EIDE 匯入的專案（IAR、Keil、STM32CubeIDE），如果原始碼放在專案檔資料夾的旁邊，索引的會是同時包住兩者的那一層（詢問視窗會寫出是哪個資料夾），並多一個選項 **Only This Project's Folders**：只索引 EIDE 列出的資料夾。專案放在整包 STM32Cube 裡時選這個。
 4. 左下角狀態列顯示進度（`Norn parsing 420 / 726 files`），完成後變成檔案數與符號數：
 
 ![狀態列](images/status-bar.png)

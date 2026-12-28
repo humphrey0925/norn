@@ -15,8 +15,8 @@ import * as path from "path";
 import * as vscode from "vscode";
 import * as jsonc from "jsonc-parser";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
-import { eideSourceRoot } from "./eide";
-import { clangdOwner, eideClangd, eideTargets, writeClangd } from "./eideClangd";
+import { eideCarried, eideConfig, eideFolders, eideOthers, eideSourceRoot } from "./eide";
+import { clangdBelow, clangdOwner, eideClangd, eideTargets, writeClangd } from "./eideClangd";
 
 /** A symbol as the server's `si/*` requests describe it. */
 interface Entry {
@@ -67,12 +67,24 @@ const ICONS: Record<string, string> = {
 const SOURCE = /\.(c|h|cc|cpp|cxx|c\+\+|hh|hpp|hxx|h\+\+|inl|ipp|tcc)$/i;
 const SOURCE_GLOB = "**/*.{c,h,cc,cpp,cxx,c++,hh,hpp,hxx,h++,inl,ipp,tcc}";
 
+/** The folder above the one opened that an EIDE project's sources are in,
+ *  by the folder opened. Worked out once for each: it comes from the
+ *  project's file list, which EIDE rewrites as files are added, and the
+ *  server keeps the root it was started with. */
+const above = new Map<string, string | undefined>();
+
 /** The folder indexed: the workspace's first folder, or, where that is a
  *  folder EIDE made for a project whose sources are above it, that one. */
 function projectRoot(): vscode.Uri | undefined {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-  const above = folder?.scheme === "file" ? eideSourceRoot(folder.fsPath) : undefined;
-  return above ? vscode.Uri.file(above) : folder;
+  if (folder?.scheme !== "file") {
+    return folder;
+  }
+  if (!above.has(folder.fsPath)) {
+    above.set(folder.fsPath, eideSourceRoot(folder.fsPath));
+  }
+  const root = above.get(folder.fsPath);
+  return root ? vscode.Uri.file(root) : folder;
 }
 
 /** `glob` under the folder indexed, which need not be in the workspace. */
@@ -1638,22 +1650,31 @@ async function format(doc: vscode.TextDocument, exe: string, lines?: [number, nu
  *  EIDE builds; anyone else's `.clangd` left alone. */
 function eideClangdFor(context: vscode.ExtensionContext, say: (line: string) => void) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-  const root = folder?.scheme === "file" ? eideSourceRoot(folder.fsPath) : undefined;
-  if (!folder || !root || !vscode.extensions.getExtension("llvm-vs-code-extensions.vscode-clangd")) {
+  const root = projectRoot()?.fsPath;
+  if (!folder || !root || root === folder.fsPath || !vscode.extensions.getExtension("llvm-vs-code-extensions.vscode-clangd")) {
     return;
   }
   const declined = "norn.eideClangd.declined";
-  const write = (text: string) => {
+  const write = (text: string, dir = root) => {
     try {
-      if (writeClangd(root, text)) {
-        say(`Wrote ${path.join(root, ".clangd")} for clangd`);
+      if (writeClangd(dir, text)) {
+        say(`Wrote ${path.join(dir, ".clangd")} for clangd`);
         void vscode.commands.executeCommand("clangd.restart").then(undefined, () => undefined);
       }
     } catch (e) {
-      void vscode.window.showErrorMessage(`Norn could not write ${path.join(root, ".clangd")}: ${e instanceof Error ? e.message : e}`);
+      void vscode.window.showErrorMessage(`Norn could not write ${path.join(dir, ".clangd")}: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+  const below = () => {
+    for (const dir of clangdBelow(folder.fsPath, root)) {
+      const text = eideClangd(folder.fsPath, dir);
+      if (text) {
+        write(text, dir);
+      }
     }
   };
   const update = () => {
+    below();
     const text = eideClangd(folder.fsPath, root);
     const owner = clangdOwner(root);
     if (!text || owner === "other") {
@@ -1668,7 +1689,7 @@ function eideClangdFor(context: vscode.ExtensionContext, say: (line: string) => 
     }
     void vscode.window
       .showInformationMessage(
-        `clangd finds no compile commands for this IAR project: EIDE's .clangd is in ${path.basename(folder.fsPath)}, below the sources. Write a .clangd in ${root} that points clangd at EIDE's compile_commands.json and leaves out what only IAR understands?`,
+        `clangd finds no compile commands for this IAR project: EIDE's .clangd is in ${path.basename(folder.fsPath)}, not above the sources. Write a .clangd in ${root} that points clangd at EIDE's compile_commands.json and leaves out what only IAR understands?`,
         "Write .clangd",
         "Not for This Project",
       )
@@ -1684,7 +1705,7 @@ function eideClangdFor(context: vscode.ExtensionContext, say: (line: string) => 
   // The database is that of the target built last: follow EIDE's builds.
   const outDir = eideTargets(folder.fsPath)?.outDir ?? "build";
   const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, `${outDir}/*/compile_commands.json`));
-  const onBuild = () => clangdOwner(root) === "norn" && update();
+  const onBuild = () => (clangdOwner(root) === "norn" ? update() : below());
   context.subscriptions.push(watcher, watcher.onDidCreate(onBuild), watcher.onDidChange(onBuild));
 }
 
@@ -1900,21 +1921,64 @@ Norn ${version()} · server: ${serverPath() === bundledServer() ? "built in" : s
    *  folders first. Returns false if the user backed out. */
   async function firstTime(): Promise<boolean> {
     const root = projectRoot()?.fsPath;
-    if (!root || fs.existsSync(path.join(root, ".norn", "config.json"))) {
+    if (!root) {
+      return true;
+    }
+    // An EIDE project whose sources are beside its own folder: the folder
+    // that holds both may hold more, up to all of an STM32Cube package.
+    const opened = vscode.workspace.workspaceFolders![0].uri.fsPath;
+    const own = root === opened ? [] : eideFolders(opened, root);
+    const beside = own.length > 0 && !own.includes(".");
+    const file = path.join(root, ".norn", "config.json");
+    const follow = vscode.workspace.getConfiguration("norn").get<boolean>("conditions.followBuildConfig", true);
+    const save = (config: object) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
+    };
+    const only = "Only This Project's Folders";
+    if (fs.existsSync(file)) {
+      const kept = "norn.eideScope.kept";
+      let config: Parameters<typeof eideOthers>[2];
+      try {
+        config = JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch {
+        return true;
+      }
+      if (beside && !context.workspaceState.get(kept) && eideOthers(opened, root, config)) {
+        // (Not waited for: the index as it is meanwhile.)
+        void vscode.window
+          .showInformationMessage(
+            `Norn's index of ${root} is set up for another project there. Index the folders ${path.basename(path.dirname(opened))}/${path.basename(opened)} lists instead, under its own configuration?`,
+            only,
+            "Leave It as It Is",
+          )
+          .then(async (pick) => {
+            if (pick === only) {
+              save(eideConfig(opened, root, config, own, follow));
+              await sync();
+            } else if (pick) {
+              await context.workspaceState.update(kept, true);
+            }
+          });
+      }
       return true;
     }
     const all = "Index Everything", choose = "Choose Folders First";
+    // Not the folder in the Explorer: say which.
+    const elsewhere = root !== opened ? `This EIDE project's sources are in ${root}, which is what is indexed. ` : "";
     const pick = await vscode.window.showInformationMessage(
       "Norn has not indexed this folder before.",
-      { modal: true, detail: "Index every C file in it, or choose which folders to index first? The choice is kept in .norn/config.json and can be changed any time in the Index Scope view." },
-      all,
+      { modal: true, detail: `${elsewhere}Index every C file in it, ${beside ? "only the folders the project lists, " : ""}or choose which folders to index first? The choice is kept in .norn/config.json and can be changed any time in the Index Scope view.` },
+      ...(beside ? [only, all] : [all]),
       choose,
     );
     if (!pick) {
       return false;
     }
-    fs.mkdirSync(path.join(root, ".norn"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".norn", "config.json"), JSON.stringify({ include: [], exclude: pick === choose ? ["."] : [] }, null, 2) + "\n");
+    // (Conditions of the user's own, where Norn indexed this project before, stay in force.)
+    const before = root === opened ? {} : eideCarried(opened, root);
+    const config = beside ? eideConfig(opened, root, before, pick === only ? own : [], follow && !before.configurations) : { ...before, include: [], exclude: [] };
+    save(pick === choose ? { ...config, exclude: ["."] } : config);
     if (pick === choose) {
       void vscode.commands.executeCommand("norn.scope.focus");
     }

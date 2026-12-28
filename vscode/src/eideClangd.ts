@@ -127,6 +127,20 @@ export function clangdOwner(folder: string): "none" | "norn" | "other" {
   return text.startsWith(MARK) ? "norn" : "other";
 }
 
+/** The folders below `sourceRoot`, down to EIDE's, that have a `.clangd` of
+ *  Norn's: 0.26.0 wrote it beside the project file, which need not be the
+ *  sources' folder. clangd takes it over the one above for what is in that
+ *  folder, so it is kept in step too. */
+export function clangdBelow(eideFolder: string, sourceRoot: string): string[] {
+  const found: string[] = [];
+  for (let dir = path.dirname(eideFolder); dir !== sourceRoot && dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (clangdOwner(dir) === "norn") {
+      found.push(dir);
+    }
+  }
+  return found;
+}
+
 /** Write `text` as `folder`'s `.clangd` unless it is that already: whether it wrote. */
 export function writeClangd(folder: string, text: string): boolean {
   const file = path.join(folder, ".clangd");
