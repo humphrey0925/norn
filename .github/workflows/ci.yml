@@ -88,8 +88,20 @@ jobs:
       - name: Extension tests (Linux)
         if: runner.os == 'Linux'
         working-directory: vscode
-        run: xvfb-run -a npm test
+        run: |
+          xvfb-run -a npm test
+          xvfb-run -a node out/test/runTest.js eide
       - name: Extension tests
         if: runner.os != 'Linux'
         working-directory: vscode
         run: npm test
+      - name: Extension tests, an EIDE project (Windows)
+        if: runner.os == 'Windows'
+        working-directory: vscode
+        run: node out/test/runTest.js eide
+      - name: EIDE projects' folders
+        working-directory: vscode
+        shell: bash
+        run: |
+          node out/test/eideRoot.js
+          node out/test/eideClangd.js
