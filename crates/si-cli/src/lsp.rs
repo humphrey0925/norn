@@ -270,7 +270,9 @@ impl Server {
     fn relative(&self, path: &Path) -> Option<String> {
         let (p, root) = (path.to_string_lossy().replace('\\', "/"), self.root.to_string_lossy().replace('\\', "/"));
         let root = root.trim_end_matches('/');
-        let under = p.len() > root.len() && p[..root.len()].eq_ignore_ascii_case(root) && p.as_bytes()[root.len()] == b'/';
+        // (As bytes: in a path not under it, that may be inside a character.)
+        let (start, rest) = p.as_bytes().split_at_checked(root.len())?;
+        let under = start.eq_ignore_ascii_case(root.as_bytes()) && rest.first() == Some(&b'/');
         under.then(|| p[root.len() + 1..].to_string())
     }
 
