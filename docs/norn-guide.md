@@ -89,6 +89,12 @@ Code treats Norn as a different extension:
    - **Index Everything**: the whole folder.
    - **Choose Folders First**: tick the folders to index in **Index Scope**,
      then apply. For a large project of which you only need a part.
+
+   For a project imported by EIDE (IAR, Keil, STM32CubeIDE) whose sources are
+   beside the project file's folder, the folder indexed is the one that holds
+   both (the question names it), and there is a third: **Only This Project's
+   Folders**, those EIDE lists. For an example inside a whole STM32Cube
+   package.
 4. The status bar, bottom left, shows the progress (`Norn parsing 420 / 726
    files`), then the number of files and symbols:
 

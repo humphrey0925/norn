@@ -134,3 +134,27 @@ fn callers_the_configuration_leaves_out_are_listed_when_asked_for() {
     assert_eq!(row["excludedBy"], json!([{ "line": 4, "text": "#ifdef FEATURE_X" }]), "{answer}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_outside_the_root_is_no_file_of_the_index_whatever_its_name() {
+    // The root's length is in the middle of a character of the other path,
+    // at each of the places it can be.
+    for (k, root) in ["r", "ro", "roo"].into_iter().enumerate() {
+        let made = std::env::temp_dir().join(format!("norn-lsp-outside-{}-{k}", std::process::id()));
+        let dir = made.join(root);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(made.join("應用層")).unwrap();
+        std::fs::write(dir.join("a.c"), "void leaf(void) {}\nvoid mid(void) { leaf(); }\n").unwrap();
+        let other = made.join("應用層/b.c");
+        std::fs::write(&other, "void leaf(void);\nvoid far(void) { leaf(); }\n").unwrap();
+        let mut s = Server::start(&dir);
+        ready(&mut s);
+        let at = |file: &std::path::Path| json!({ "textDocument": { "uri": uri(file) }, "position": { "line": 1, "character": 18 }, "direction": "callers" });
+        let context = s.ask(10, "si/context", at(&other)).expect("the server is still there");
+        assert!(context.is_null(), "{context}");
+        // And answers for its own files after that.
+        let answer = s.ask(11, "si/relation", at(&dir.join("a.c"))).expect("an answer");
+        assert_eq!(names(&answer["entries"]), ["mid"], "{answer}");
+        let _ = std::fs::remove_dir_all(&made);
+    }
+}

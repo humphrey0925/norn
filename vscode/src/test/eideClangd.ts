@@ -4,7 +4,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { clangdOwner, eideClangd, eideTargets, writeClangd, MARK } from "../eideClangd";
+import { clangdBelow, clangdOwner, eideClangd, eideTargets, writeClangd, MARK } from "../eideClangd";
 
 const made = fs.mkdtempSync(path.join(os.tmpdir(), "norn-eide-clangd-"));
 const root = path.join(made, "Blinky");
@@ -41,6 +41,13 @@ try {
   assert.strictEqual(clangdOwner(root), "norn");
   fs.writeFileSync(path.join(root, ".clangd"), "CompileFlags:\n  Add: [-DMINE]\n");
   assert.strictEqual(clangdOwner(root), "other");
+
+  // One of Norn's between EIDE's folder and the sources' (from 0.26.0),
+  // for the sources' folder further up; not someone else's, nor that one's.
+  assert.deepStrictEqual(clangdBelow(eide, made), []);
+  fs.writeFileSync(path.join(root, ".clangd"), text);
+  assert.deepStrictEqual(clangdBelow(eide, made), [root]);
+  assert.deepStrictEqual(clangdBelow(eide, root), []);
 
   // Not IAR (Keil's AC6): none.
   put("Blinky/.eide/eide.yml", "outDir: build\ntargets:\n  Target 1:\n    toolchain: AC6\n");
